@@ -1,7 +1,7 @@
 import {
   Input, Output, Conversion, BlobSource, BufferTarget, Mp4OutputFormat, WebMOutputFormat,
   ALL_FORMATS, Quality, canEncodeVideo, canEncodeAudio,
-} from './vendor/mediabunny.min.js';
+} from './mediabunny.min.js';
 import { cleanBox, isActive } from './clean.js';
 
 const $ = id => document.getElementById(id);
