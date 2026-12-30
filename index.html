@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Watermark Remover</title>
+<meta name="description" content="Remove a logo or watermark from your own videos, entirely in your browser.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Watermark Remover</h1>
+  <p>Your video stays on this device. Nothing is uploaded.</p>
+</header>
+<main>
+  <label id="drop" class="drop">
+    <input id="file" type="file" accept="video/*,.mkv,.mov">
+    <strong>Choose a video</strong>
+    <span>or drop one here. MP4, MOV, WebM or MKV.</span>
+  </label>
+
+  <section id="editor" hidden>
+    <div class="left">
+      <div id="stage">
+        <video id="video" playsinline muted preload="auto"></video>
+        <canvas id="overlay" tabindex="0" aria-label="Video. Drag to draw a box over the watermark. Arrow keys move the selected box, Shift with arrow keys resizes it, Delete removes it."></canvas>
+      </div>
+      <div class="transport">
+        <button id="play" type="button">Play</button>
+        <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position in video">
+        <output id="time">0:00</output>
+      </div>
+    </div>
+    <aside>
+      <div class="row">
+        <h2>Watermarks</h2>
+        <button id="add" type="button">Add box</button>
+      </div>
+      <p id="hint">Drag a tight box around the watermark in the video. The result shows live.</p>
+      <ul id="boxes"></ul>
+      <label class="check"><input id="outline" type="checkbox" checked> Show box outlines</label>
+      <button id="go" type="button" class="primary" disabled>Remove watermark</button>
+      <div id="working" hidden>
+        <progress id="bar" max="1" value="0" aria-label="Progress"></progress>
+        <div class="row"><span id="pct">0%</span><button id="cancel" type="button">Cancel</button></div>
+      </div>
+      <a id="download" class="primary" hidden>Download video</a>
+      <button id="again" type="button">Choose another video</button>
+    </aside>
+  </section>
+  <p id="msg" role="status"></p>
+</main>
+<footer>Use this only on videos you own or have permission to edit.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
