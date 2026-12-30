@@ -71,3 +71,27 @@ function fill(d, cw, l, t, w, h, r, b) {
     }
   }
 }
+
+// Largest area with the video's own shape that leaves out every given box.
+// Returns { x, y, s } in fractions, s being both width and height, or null if there is no room.
+export function cropAround(boxes) {
+  if (!boxes.length) return null;
+  const gap = 0.004; // stay clear of the soft edge that compression leaves around a logo
+  let best = null;
+  const visit = (i, l, t, r, b) => {
+    const s = Math.min(r - l, b - t);
+    if (s <= 0.05 || (best && s <= best.s)) return;
+    if (i === boxes.length) {
+      const centre = (lo, hi) => Math.min(hi - s, Math.max(lo, 0.5 - s / 2));
+      best = { x: centre(l, r), y: centre(t, b), s };
+      return;
+    }
+    const o = boxes[i];
+    visit(i + 1, l, t, r, Math.min(b, o.y - gap)); // keep what is above
+    visit(i + 1, l, Math.max(t, o.y + o.h + gap), r, b); // below
+    visit(i + 1, l, t, Math.min(r, o.x - gap), b); // left
+    visit(i + 1, Math.max(l, o.x + o.w + gap), t, r, b); // right
+  };
+  visit(0, 0, 0, 1, 1);
+  return best;
+}

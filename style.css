@@ -43,3 +43,4 @@ progress{width:100%}
 #msg{margin-top:16px}
 #msg.bad{color:var(--bad)}
 @media(max-width:800px){#editor{grid-template-columns:minmax(0,1fr)}#video{max-height:55vh}}
+#crop{font-size:.9rem;color:var(--soft)}

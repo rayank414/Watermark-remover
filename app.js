@@ -2,7 +2,7 @@ import {
   Input, Output, Conversion, BlobSource, BufferTarget, Mp4OutputFormat, WebMOutputFormat,
   ALL_FORMATS, Quality, canEncodeVideo, canEncodeAudio,
 } from './mediabunny.min.js';
-import { cleanBox, isActive } from './clean.js';
+import { cleanBox, isActive, cropAround } from './clean.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video'), overlay = $('overlay'), octx = overlay.getContext('2d');
@@ -10,6 +10,8 @@ let file = null, srcUrl = null, outUrl = null, boxes = [], sel = -1, job = null,
 
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function say(text, bad = false) { $('msg').textContent = text; $('msg').className = bad ? 'bad' : ''; }
+const cropBoxes = () => boxes.filter(b => b.mode === 'crop');
+const patchBoxes = () => boxes.filter(b => b.mode !== 'crop');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /* ---------- loading ---------- */
@@ -54,7 +56,17 @@ function paint() {
   octx.clearRect(0, 0, W, H);
   if (video.readyState < 2) return;
   const draw = (c, x, y, w, h) => c.drawImage(video, x, y, w, h, 0, 0, w, h);
-  for (const b of boxes) if (isActive(b, video.currentTime)) cleanBox(octx, W, H, b, draw);
+  for (const b of patchBoxes()) if (isActive(b, video.currentTime)) cleanBox(octx, W, H, b, draw);
+  const crop = cropAround(cropBoxes());
+  $('crop').hidden = !cropBoxes().length;
+  $('crop').textContent = crop
+    ? `The darkened edges will be cut off. You keep ${Math.round(crop.s * 100)}% of the width and height, enlarged to the original size.`
+    : 'Cropping leaves no picture here. Use another method for this box.';
+  if (crop) {
+    const x = crop.x * W, y = crop.y * H, w = crop.s * W, h = crop.s * H;
+    octx.fillStyle = 'rgba(0,0,0,.72)';
+    octx.beginPath(); octx.rect(0, 0, W, H); octx.rect(x, y, w, h); octx.fill('evenodd');
+  }
   if (!$('outline').checked) return;
   const px = W / (overlay.clientWidth || W);
   boxes.forEach((b, i) => {
@@ -85,14 +97,15 @@ function refresh() {
     const li = document.createElement('li');
     li.className = i === sel ? 'on' : '';
     li.innerHTML = `<div class="row"><strong>Box ${i + 1}</strong><button type="button">Delete</button></div>
-      <label>Method <select><option value="fill">Fill from surroundings</option><option value="blur">Blur</option></select></label>
+      <label>Method <select><option value="crop">Crop it out</option><option value="fill">Fill from surroundings</option><option value="blur">Blur</option></select></label>
       <label>From (seconds) <input type="number" min="0" step="0.1"></label>
       <label>To (seconds) <input type="number" min="0" step="0.1" placeholder="End"></label>`;
     const [del] = li.getElementsByTagName('button'), [mode] = li.getElementsByTagName('select'), [from, to] = li.getElementsByTagName('input');
     mode.value = b.mode; from.value = b.from; to.value = b.to ?? '';
     for (const el of [del, mode, from, to]) el.disabled = busy;
+    from.parentElement.hidden = to.parentElement.hidden = b.mode === 'crop'; // a crop applies to the whole video
     del.onclick = () => remove(i);
-    mode.onchange = () => { b.mode = mode.value; changed(); };
+    mode.onchange = () => { b.mode = mode.value; changed(); refresh(); };
     from.onchange = () => { b.from = Math.max(0, +from.value || 0); changed(); };
     to.onchange = () => { b.to = to.value === '' ? null : +to.value; changed(); };
     li.onpointerdown = () => {
@@ -103,7 +116,9 @@ function refresh() {
   }));
 }
 function remove(i) { boxes.splice(i, 1); sel = boxes.length - 1; changed(); refresh(); }
-$('add').onclick = () => { boxes.push(newBox(0.72, 0.84, 0.24, 0.11)); sel = boxes.length - 1; changed(); refresh(); };
+// Near an edge cropping loses little and removes the logo completely, so it is the first choice there.
+function suggest(b) { b.mode = (cropAround([...cropBoxes(), b])?.s ?? 0) >= 0.78 ? 'crop' : 'fill'; }
+$('add').onclick = () => { boxes.push(newBox(0.72, 0.84, 0.24, 0.11)); sel = boxes.length - 1; suggest(boxes[sel]); changed(); refresh(); };
 
 const at = e => { const r = overlay.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, 14 / r.width, 14 / r.height]; };
 overlay.onpointerdown = e => {
@@ -132,6 +147,7 @@ overlay.onpointermove = e => {
 overlay.onpointerup = overlay.onpointercancel = () => {
   if (!drag) return;
   if (drag.kind === 'new' && (drag.b.w < 0.008 || drag.b.h < 0.008)) { boxes.pop(); sel = boxes.length - 1; }
+  else if (drag.kind === 'new') suggest(drag.b);
   drag = null; paint(); refresh();
 };
 overlay.onkeydown = e => {
@@ -150,6 +166,8 @@ overlay.onkeydown = e => {
 /* ---------- export ---------- */
 async function run() {
   if (typeof VideoEncoder === 'undefined') throw new Error('This browser cannot process video. Use an up-to-date Chrome, Edge or Safari.');
+  const crop = cropAround(cropBoxes());
+  if (!crop && cropBoxes().length) throw new Error('Cropping leaves no picture. Choose another method for one of the boxes.');
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const track = await input.getPrimaryVideoTrack();
@@ -165,6 +183,10 @@ async function run() {
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d', { alpha: false });
+    const cut = document.createElement('canvas');
+    cut.width = W; cut.height = H;
+    const cctx = cut.getContext('2d', { alpha: false });
+    cctx.imageSmoothingQuality = 'high';
     const conv = await Conversion.init({
       input, output, tracks: 'primary',
       ...(aac && { audio: { codec: 'aac' } }),
@@ -175,8 +197,10 @@ async function run() {
         process(sample) {
           sample.draw(ctx, 0, 0, W, H);
           const draw = (c, x, y, w, h) => c.drawImage(canvas, x, y, w, h, 0, 0, w, h);
-          for (const b of boxes) if (isActive(b, sample.timestamp)) cleanBox(ctx, W, H, b, draw);
-          return canvas;
+          for (const b of patchBoxes()) if (isActive(b, sample.timestamp)) cleanBox(ctx, W, H, b, draw);
+          if (!crop) return canvas;
+          cctx.drawImage(canvas, crop.x * W, crop.y * H, crop.s * W, crop.s * H, 0, 0, W, H);
+          return cut;
         },
       },
     });
